@@ -54,3 +54,10 @@ def test_causal(dataset):
     assert "gdp_per_capita" in row.adjustment_set
     assert row.direct_ci_lower <= row.direct_effect <= row.direct_ci_upper
     assert len(F.causal_effects(out).data) == 2
+
+
+def test_temporal_survey_windows_are_disjoint(model):
+    scheme, (train, test) = next(model.splits())
+    assert scheme == "temporal"
+    assert model.df.year.iloc[train].max() <= model.df.year.iloc[test].min() - 3
+    assert set(model.df.year.iloc[test]) == {model.df.year.max()}

@@ -6,11 +6,11 @@ import streamlit as st
 from world_happiness import charts
 from world_happiness import theme as T
 from world_happiness.analysis import PARTS, WORLD, Explorer
+from world_happiness.apps.figures import figure
 from world_happiness.config import TARGET
 from world_happiness.countries import CONTINENTS
 from world_happiness.insights import explain_gap
 
-CFG = {"displayModeBar": False}
 MIN_COUNTRIES = 5
 
 
@@ -26,7 +26,7 @@ def render(ex: Explorer, year: int, pal: T.Palette) -> None:
     fy = ex.factor_year(year)
     if fy != year:
         st.info(
-            f"WHR publishes the factor breakdown from {ex.factor_years[0]} onwards, so this tab "
+            f"WHR publishes factors from {ex.factor_years[0]} onwards, so this section "
             f"uses **{fy}** (you selected {year})."
         )
     _continents(ex, fy, pal)
@@ -42,7 +42,7 @@ def _continents(ex: Explorer, fy: int, pal: T.Palette) -> None:
     big = cont[cont["countries"] >= MIN_COUNTRIES]
     if len(big) < 2:
         big = cont
-    st.markdown(f"### 1 · Best vs worst continent, {fy}")
+    st.markdown(f"### 1 · Highest and lowest continent means, {fy}")
     st.caption(
         f"Defaults: the highest and lowest mean among continents with at least "
         f"{MIN_COUNTRIES} countries. Change either one to compare any pair."
@@ -61,16 +61,28 @@ def _continents(ex: Explorer, fy: int, pal: T.Palette) -> None:
     gap = ex.gap(m.loc[high], m.loc[low])
     _narrative(explain_gap(gap, high, low))
     left, right = st.columns(2)
-    left.plotly_chart(charts.decomposition_bars(means, [high, low], pal), theme=None, config=CFG)
-    right.plotly_chart(charts.gap_waterfall(gap, high, low, pal), theme=None, config=CFG)
-    st.plotly_chart(
-        charts.gap_trend(ex.continent_gap_trend(high, low), high, low, pal),
-        theme=None,
-        config=CFG,
+    with left:
+        figure(
+            charts.decomposition_bars(means, [high, low], pal),
+            pal,
+            "continent-factors",
+            f"{fy} · {high} averaged {m.loc[high, TARGET]:.2f} and {low} {m.loc[low, TARGET]:.2f}.",
+        )
+    with right:
+        figure(
+            charts.gap_waterfall(gap, high, low, pal),
+            pal,
+            "continent-gap",
+            f"The difference is {m.loc[high, TARGET] - m.loc[low, TARGET]:.2f} points.",
+        )
+    history = ex.continent_gap_trend(high, low)
+    figure(
+        charts.gap_trend(history, high, low, pal),
+        pal,
+        "gap-history",
+        f"Each year compares {high} with {low}, even when their order changes.",
     )
-    st.plotly_chart(
-        charts.factor_profile(ex.decomposed(fy), [high, low], pal), theme=None, config=CFG
-    )
+    figure(charts.factor_profile(ex.decomposed(fy), [high, low], pal), pal, "factor-profile")
     st.caption(
         f"Means count each country once (not population-weighted): n = "
         f"{int(m.loc[high, 'countries'])} for {high}, {int(m.loc[low, 'countries'])} for {low}."
@@ -78,7 +90,7 @@ def _continents(ex: Explorer, fy: int, pal: T.Palette) -> None:
 
 
 def _countries(ex: Explorer, fy: int, pal: T.Palette) -> None:
-    st.markdown(f"### 2 · Inside one continent: its best vs its worst country, {fy}")
+    st.markdown(f"### 2 · Inside one continent: 😊 happiest and 😔 least happy countries, {fy}")
     means = ex.factor_means(fy).set_index("group")
     lowest = str(means.drop(index=WORLD)[TARGET].idxmin())
     cont = (
@@ -117,21 +129,30 @@ def _countries(ex: Explorer, fy: int, pal: T.Palette) -> None:
         ]
     )
     left, right = st.columns(2)
-    left.plotly_chart(
-        charts.decomposition_bars(profile, [best, worst], pal).update_layout(
-            title_text="The two countries against the continent and world means", height=480
-        ),
-        theme=None,
-        config=CFG,
-    )
-    right.plotly_chart(charts.gap_waterfall(gap, best, worst, pal), theme=None, config=CFG)
+    with left:
+        figure(
+            charts.decomposition_bars(profile, [best, worst], pal).update_layout(
+                title_text=f"Countries and reference means · {fy}", height=480
+            ),
+            pal,
+            "country-factors",
+            f"{cont} averaged {means.loc[cont, TARGET]:.2f} points.",
+        )
+    with right:
+        figure(
+            charts.gap_waterfall(gap, best, worst, pal),
+            pal,
+            "country-gap",
+            f"{best} scored {ra[TARGET] - rb[TARGET]:.2f} points above {worst}.",
+        )
     trend = ex.continent_trend()
-    st.plotly_chart(
+    figure(
         charts.country_trends(
             ex.df, [best, worst], trend[trend.continent == cont], pal, f"{cont} mean"
         ),
-        theme=None,
-        config=CFG,
+        pal,
+        "within-continent",
+        f"Shading shows 95% confidence intervals. The dashed line tracks {cont}.",
     )
 
 

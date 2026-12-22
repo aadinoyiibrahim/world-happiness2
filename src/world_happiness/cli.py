@@ -28,8 +28,21 @@ def main(argv: list[str] | None = None) -> None:
     exp.add_argument("--theme", choices=["dark", "light"], default="dark")
     exp.add_argument("--n", type=int, default=5, help="how many top/worst countries to ring")
     exp.add_argument("--year", type=int, default=None, help="globe mode: year to show")
+    report = sub.add_parser("report", help="write research and data-quality outputs")
+    report.add_argument("--indicators", action="store_true", help="evaluate lagged WDI predictors")
+    sub.add_parser("benchmark", help="measure analysis latency")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+
+    if args.cmd in ("report", "benchmark"):
+        from .config import Settings
+        from .report import benchmark, generate
+
+        if args.cmd == "report":
+            generate(Settings(), args.indicators)
+        else:
+            benchmark(Settings())
+        return
 
     if args.cmd == "explore":
         cmd = [sys.executable, "-m", "streamlit", "run", str(DASHBOARD)]

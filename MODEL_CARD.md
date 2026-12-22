@@ -20,24 +20,29 @@
 - **Models:** XGBoost (depth 3, 400 trees), OLS, and an *additive identity* baseline
   (the sum of the factors plus a constant, with nothing learned).
 - **Validation:** *grouped* is 5-fold cross-validation grouped by country, so it tests on
-  unseen countries. *Temporal* trains on 2019–2024 and tests on 2025.
+  unseen countries. *Temporal* trains on 2019–2022 and tests on 2025.
 - **Results** (`outputs/metrics.csv`, held-out R²):
 
   | scheme | additive | linear | XGBoost |
   |---|---|---|---|
   | grouped | 0.65 | 0.67 | 0.69 |
-  | temporal | 0.45 | 0.52 | 0.76 |
+  | temporal | 0.24 | −0.08 | 0.59 |
 
 ## Caveats
 
 1. **The features are not raw measurements.** Each contribution is WHR's pooled regression
    coefficient multiplied by the gap to the "Dystopia" benchmark. Across countries, a
    linear model on these features is little more than WHR's own model; XGBoost only adds
-   non-linear terms. WHR's free data no longer includes the raw indicators, so moving to
-   them needs Gallup access or the WHR 2024 *Data for Table 2.1* file (2005–2023).
-2. **The temporal score is optimistic.** Consecutive 3-year averages share two of their
-   three survey years, so the 2025 test set overlaps heavily with the training years.
-   Treat the grouped score as the honest number.
+   non-linear terms. The [WHR data page](https://www.worldhappiness.report/data-sharing/)
+   describes additional Gallup access options. For a raw-indicator study, obtain annual
+   observations with country identifiers, units and survey dates. Match by ISO3 and year,
+   audit missingness, and use only values available at prediction time. The bundled
+   workbook cannot support that experiment.
+2. **Temporal validation uses separate survey windows.** The last training score covers
+   2020–2022. The 2025 score covers 2023–2025. The 2023 and 2024 rows are excluded
+   from this split. XGBoost scored 0.59 R² under this test, down from 0.76 with overlap.
+   The predictors still come from the test period, so this measures reconstruction
+   in a later period. Forecasting would require predictors available in advance.
 3. **Coefficients vary across editions.** Each WHR edition re-estimates its coefficients,
    so the same contribution can mean slightly different things in different years.
 4. **Causal estimates depend on an assumed DAG.** The DAG (`causal.py`) has income and
@@ -53,3 +58,24 @@
    as diagnostics of the decomposition, not as real-world causal effects.
 5. **Regional means mix in composition changes.** The set of surveyed countries differs
    from year to year.
+
+## Separate experiment with annual indicators
+
+The [World Bank extract](docs/DATA_DICTIONARY.md) supplies log GDP per capita at PPP
+and life expectancy at birth. For a score labelled year t, the experiment uses
+measurements from t−3, before the survey window t−2 through t. Life expectancy
+at birth differs from the WHR healthy-life-expectancy measure.
+
+The experiment retained 2,053 complete rows and excluded 63 missing matches.
+Five-fold grouped validation holds out countries. The temporal split trains through
+2022 and evaluates 144 countries in 2025. Results below are held-out R².
+
+| Split | Training mean | Linear | XGBoost |
+|---|---:|---:|---:|
+| Grouped | −0.084 | 0.612 | 0.595 |
+| Temporal | −0.035 | 0.621 | 0.682 |
+
+The linear model performed best on unseen countries. XGBoost performed best on the
+later wave. The indicators come from a revised historical snapshot. Their publication
+dates and revisions prevent interpreting this test as a real-time forecast. Differences
+in sample coverage prevent direct performance comparisons with the six-factor model.

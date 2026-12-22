@@ -78,7 +78,7 @@ def test_frames_rings_and_constant_locations(dataset):
     assert [f.year for f in frames] == sorted({2018, 2019, 2020, 2021, 2023})
     for f in frames:
         assert len(f.z) == len(f.customdata) == len(f.line_color) == len(locs)
-        assert f.line_color.count("#0ca30c") == 1 and f.line_color.count("#d03b3b") == 1
+        assert f.line_color.count(T.GOOD) == 1 and f.line_color.count(T.CRITICAL) == 1
         best = max(v for v in f.z if v is not None)
         assert f.top[0][1] == pytest.approx(best, abs=0.006)
 
@@ -106,8 +106,8 @@ def test_render_html_rejects_bad_scope(dataset):
 
 def test_charts(ex):
     figs = [
-        charts.ranking_bars(ex.top(3, 2023), False, "t"),
-        charts.ranking_bars(ex.top(3, 2023, bottom=True), True, "t"),
+        charts.ranking_dots(ex.top(3, 2023), False, "t"),
+        charts.ranking_dots(ex.top(3, 2023, bottom=True), True, "t"),
         charts.continent_range(ex.continent_summary(2023)),
         charts.continent_distribution(ex.scope(WORLD, 2023), list(CONTINENTS)),
         charts.continent_trends(ex.continent_trend(), list(CONTINENTS)),
@@ -218,16 +218,19 @@ def test_palettes_differ_and_map_follows_theme(dataset):
 def test_dashboard_why_and_data_tabs(app):
     at = app.run()
     assert not at.exception
-    assert len(at.tabs) == 4 and at.tabs[2].label.startswith("🔍")
+    assert not at.tabs
+    at.button_group(key="section").set_value("Why the gaps?").run()
+    assert not at.exception
     assert any("higher than" in m.value for m in at.markdown)  # narrative rendered
     at.selectbox(key="why_low").set_value("Asia").run()
     assert not at.exception
     at.button_group(key="why_continent").set_value("Europe").run()
     assert not at.exception
+    at.button_group(key="section").set_value("Global overview").run()
     at.button_group(key="scope").set_value("Africa").run()
     assert not at.exception
     # Data tab follows the scope + year and hides empty columns
-    data = at.tabs[3].dataframe[0].value
+    data = at.expander[-1].dataframe[0].value
     assert set(data.continent) == {"Africa"} and set(data.year) == {2023}
     assert not data.isna().all().any()
 
@@ -242,3 +245,96 @@ def test_export_frame_has_year_and_ranking_card(dataset):
     texts = [a.text for a in fig.layout.annotations]
     assert texts[0] == "<b>2023</b>" and "HAPPIEST" in texts[2] and "LEAST HAPPY" in texts[2]
     assert fig.layout.geo.projection.rotation.lon == 40
+
+
+def test_world_reference_is_independent_of_continent_filter(ex):
+    fig = charts.continent_trends(ex.continent_trend(), ["Africa"])
+    world = fig.data[-1]
+    assert world.name == "World mean"
+    for year, value in zip(world.x, world.y, strict=True):
+        assert value == pytest.approx(ex.scope(WORLD, year)[TARGET].mean())
+
+
+def test_rank_gain_uses_previous_available_year(ex):
+    from world_happiness.apps.dashboard import ranking_table
+
+    latest = ex.top(3, 2023, bottom=True)
+    table = ranking_table(ex, latest, 2023)
+    previous = ex.scope(WORLD, 2021).set_index("iso3")
+    expected = latest.iso3.map(previous["rank"]) - latest["rank"]
+    assert table.rank_change.tolist() == expected.tolist()
+    assert "rank_change" not in ranking_table(ex, ex.top(3, 2018), 2018)
+
+
+def test_changes_require_both_endpoints(ex):
+    missing = ex.scope("Europe", 2023).iloc[0]
+    panel = ex.df[~((ex.df.iso3 == missing.iso3) & (ex.df.year == 2018))]
+    changes = Explorer(panel).score_changes("Europe", 2018, 2023)
+    assert missing.country not in changes.country.values
+    assert len(changes) == len(ex.scope("Europe", 2023)) - 1
+    assert changes.change.is_monotonic_decreasing
+    assert changes.change.equals(changes.end - changes.start)
+
+
+def test_country_selection_and_trend_start(app):
+    at = app.run()
+    at.button_group(key="section").set_value("Countries").run()
+    at.multiselect(key="countries").set_value(["Brazil", "Germany"]).run()
+    assert not at.exception
+    assert list(at.dataframe[0].value.index) == ["Brazil", "Germany"]
+    at.button_group(key="section").set_value("Trends").run()
+    at.selectbox(key="trend_start").set_value(2020).run()
+    assert not at.exception
+    assert "2020" in at.dataframe[0].value.columns
+    at.select_slider(key="year").set_value(2018).run()
+    assert not at.exception
+    assert len(at.dataframe) == 1
+
+
+def test_export_uses_opaque_theme_and_preserves_original(ex, monkeypatch):
+    from world_happiness.apps.figures import image
+
+    fig = charts.ranking_dots(ex.top(), False, "Ranking", T.LIGHT)
+
+    def render(copy, **options):
+        assert copy.layout.paper_bgcolor == T.LIGHT.page
+        assert options["width"] == 1200
+        assert options["scale"] == (2 if options["format"] == "png" else 1)
+        return b"rendered"
+
+    monkeypatch.setattr(go.Figure, "to_image", render)
+    for kind in ("png", "svg", "pdf"):
+        assert image(fig, T.LIGHT, kind) == b"rendered"
+    assert fig.layout.paper_bgcolor == "rgba(0,0,0,0)"
+
+
+def test_research_views_and_contextual_controls(app):
+    from world_happiness.apps.studies import VIEWS
+
+    at = app.run()
+    at.button_group(key="section").set_value("Trends").run()
+    assert not at.exception
+    assert "map" not in [w.key for w in at.button_group]
+    for view in VIEWS:
+        at.selectbox(key="study").set_value(view).run()
+        assert not at.exception, view
+    at.button_group(key="section").set_value("Continents").run()
+    assert not at.exception
+    assert any("😊" in h.value for h in at.markdown)
+
+
+def test_smileys_search_and_reset(app, ex):
+    at = app.run()
+    assert at.dataframe[0].value.country.str.startswith("😊").all()
+    at.button_group(key="show").set_value("worst").run()
+    assert at.dataframe[0].value.country.str.startswith("😔").all()
+    at.selectbox(key="focus").set_value("Brazil").run()
+    assert not at.exception
+    html = render_html(ex.df, focus="Brazil")
+    data = json.loads(re.search(r"const D = (\{.*?\});\n", html, re.S).group(1))
+    assert all(f["line_color"][data["focus"]] == "#f43f99" for f in data["frames"])
+    assert "😊" in html and "😔" in html
+    at.button(key="reset").click().run()
+    assert not at.exception
+    assert at.button_group(key="show").value == "top"
+    assert at.selectbox(key="focus").value is None

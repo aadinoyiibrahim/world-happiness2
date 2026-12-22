@@ -24,40 +24,58 @@
 An interactive Streamlit dashboard and a tested Python package for the World Happiness
 Report (WHR) 2026 *Data for Figure 2.1*: life evaluations for 167 countries, 2011–2025.
 
-**Dashboard features**
+## Goals and objectives
 
-- **Scope buttons**: 🌍 World, Africa, Asia, Europe, North America, South America, Oceania.
-- **▲ Top / ▼ Worst** with **3 / 5 / 10** countries, for any year.
-- **Live map** that is always moving:
-  - *Timeline* loops through every year, with green and red rings marking that year's top
-    and bottom N and a ranking card that updates each year.
-  - *Globe* spins the world, or sways around the selected continent.
-  - Hovering or dragging pauses the map; there is also a pause button and a year scrubber.
-- **Compare continents**:
-  - the gap between the happiest and least happy country in each continent;
-  - the distribution of every country's score;
-  - continent means over time;
-  - side-by-side top/worst-N tables.
-- **Why the gaps?** Each WHR score is six "explained by" parts plus a residual, so any gap
-  splits exactly into those parts. This tab breaks down:
-  - the best vs worst continent: which factors make up the gap, whether that changes over
-    time, and whether it is broad or driven by a few countries;
-  - inside any continent, its happiest vs least happy country, against the continent and
-    world means.
+The atlas asks how life evaluations vary across countries and over time, and which
+parts of the published WHR breakdown account for the differences.
 
-  Each view comes with a plain-language summary, a "what to expect" check and the limits
-  of the method.
+- Compare rankings alongside uncertainty and changes in survey coverage.
+- Track countries against the unweighted world mean and compare continents.
+- Separate changes in scores from changes in rank.
+- Evaluate how well the six published contributions reconstruct scores for unseen
+  countries and later survey periods. See the [model card](MODEL_CARD.md) for limitations.
 
-<!--
+## Explore the dashboard
 
-- **Data tab** follows the selected scope and year, hides columns that are empty (the
-  factor breakdown starts in 2019) and downloads as CSV.
-- **Light / dark theme**: switch with the ☀/☾ button or ⋮ → Settings; charts and map follow.
-  The default follows the viewer's OS.
-- **Shareable URLs**: every control is saved in the address bar, for example
-  `?scope=Europe&show=worst&n=5&year=2025&map=globe`.
+- **Global overview** shows 😊 happiest and 😔 least happy countries. Select 3, 5 or 10,
+  search the map to highlight a country, and compare world rank and score changes.
+  The timeline and globe have independent playback. Use the dashboard year for rankings.
+- **Countries** compares up to four countries against the world mean, with published
+  uncertainty bands and a table for the selected year.
+- **Continents** compares distributions, ranges and ranked country lists.
+- **Trends** includes matched score changes, convergence, dispersion, a Lorenz curve,
+  rank stability, volatility, a heatmap, regional trends and a coverage sensitivity check.
+  Switch on the balanced sample to follow the same countries across waves.
+- **Why the gaps?** breaks down differences between continents and within a continent
+  using the six WHR contributions and residual.
 
+Open **Data, downloads and methodology** below any section for the underlying panel
+and CSV export. Use **Reset filters** to restore defaults in the current section.
+The address bar preserves the section, scope, ranking, year and map settings.
 
+## Research and reproducibility
+
+Read the [research results](docs/RESEARCH.md), [methodology](METHODOLOGY.md),
+[data dictionary](docs/DATA_DICTIONARY.md) and [model card](MODEL_CARD.md).
+
+```bash
+uv run wh report                          # quality, coverage and descriptive results
+uv run --extra ml wh report --indicators  # include the lagged World Bank experiment
+uv run wh benchmark                       # five runs per operation, median milliseconds
+```
+
+Generated reports and CSVs go to `outputs/`. Benchmark timings depend on the machine.
+Run `uv run --extra export python scripts/check_layout.py` with Chrome installed to
+compare desktop, phone and country comparison screenshots. The script starts a local
+server on port 18634. Check `outputs/screenshots/` for differences. Regenerate
+reviewed baselines with `--update`. Fonts and browser versions can affect comparisons.
+
+## Download figures
+
+Use the chart toolbar for a high-resolution PNG. For on-demand PNG, SVG and PDF
+downloads below each static chart, install Chrome and run `uv run --extra export wh explore`.
+These exports use the active theme and a 1,200-pixel layout, doubled for PNG.
+The animated map has a separate GIF export.
 
 ## Animated map for READMEs and slides
 
@@ -67,15 +85,13 @@ Pillow.
 
 ```bash
 uv sync --extra export
-uv run wh export-map                                    # world, timeline, dark
-uv run wh export-map --theme light                      # light variant
-uv run wh export-map --mode globe --scope Europe        # rocking globe over Europe
+uv run --extra export wh export-map                                    # world, timeline, dark
+uv run --extra export wh export-map --theme light                      # light variant
+uv run --extra export wh export-map --mode globe --scope Europe        # rocking globe over Europe
 ```
 
 Files land in `docs/assets/` as `happiness_<scope>_<mode>_<theme>.gif`. The world timeline
 is about 1 MB; a 36-frame globe is about 3.5 MB. Regenerate the GIFs when the data changes.
-
--->
 
 ## Run it
 
@@ -90,8 +106,8 @@ The modelling pipeline and the Dash results app are optional extras:
 
 ```bash
 uv sync --all-extras             # + scikit-learn, xgboost, dash, dowhy
-uv run wh run                    # data -> features -> model -> causal, writes outputs/
-uv run wh results                # Dash results on http://localhost:8050
+uv run --all-extras wh run                    # data -> features -> model -> causal, writes outputs/
+uv run --all-extras wh results                # Dash results on http://localhost:8050
 ```
 
 ## Deploy
@@ -147,7 +163,7 @@ CI (`.github/workflows/ci.yml`) runs these checks:
   [worldhappiness.report/data-sharing](https://www.worldhappiness.report/data-sharing/).
 - **Score:** the Cantril-ladder life evaluation (0–10), averaged over three years. `year` is
   the last of those years, and there is no 2013.
-- **Rankings:** whiskers on the bars are WHR's 95% confidence intervals. Countries whose
+- **Rankings:** whiskers on the dots show available 95% confidence intervals. Countries whose
   intervals overlap are not reliably ordered.
 - **Continents:** the seven-continent split, without Antarctica.
   - North America includes Central America and the Caribbean.
@@ -159,4 +175,4 @@ CI (`.github/workflows/ci.yml`) runs these checks:
 
 ## Citation
 
-See [CITATION.cff](CITATION.cff). Licence: MIT.
+See [CITATION.cff](CITATION.cff). Code licence: MIT. See the [data dictionary](docs/DATA_DICTIONARY.md) for data sources.

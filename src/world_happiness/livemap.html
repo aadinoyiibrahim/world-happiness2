@@ -38,6 +38,20 @@
          border:2px solid currentColor; margin:0 4px 0 10px; vertical-align:-1px; }
   .progress { position:absolute; left:0; bottom:54px; height:2px; background:__ACCENT__;
               width:0; opacity:.8; }
+  .sub { background:__CARD__; padding:3px 6px; border-radius:4px; color:__INK2__; }
+  .card { max-height:calc(100% - 88px); overflow:auto; }
+  .card h4.good, .card h4.bad, .card li .good { color:__INK__; }
+  .legend { font-size:13px; font-weight:600; }
+  input[type=range] { min-width:0; }
+  @media (max-width:720px) {
+    .year { font-size:34px; }
+    .sub { top:52px; }
+    .card { display:none; }
+    .bar { flex-wrap:wrap; height:76px; gap:4px; }
+    .legend { width:100%; text-align:center; }
+    #map { bottom:76px; }
+    .progress { bottom:76px; }
+  }
 </style></head>
 <body>
 <div id="wrap">
@@ -49,8 +63,7 @@
   <div class="bar">
     <button id="play" aria-label="Pause animation">❚❚ Pause</button>
     <input id="slider" type="range" min="0" step="1" aria-label="Year">
-    <span class="legend"><span class="dot good"></span>▲ Top __N__
-      <span class="dot bad"></span>▼ Worst __N__</span>
+    <span class="legend" id="legend"></span>
   </div>
 </div>
 <script>
@@ -60,7 +73,7 @@ const yearEl = document.getElementById('year'), subEl = document.getElementById(
 const card = document.getElementById('card'), slider = document.getElementById('slider');
 const btn = document.getElementById('play'), prog = document.getElementById('progress');
 const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-let idx = D.start, playing = !reduce, hovering = false, dragging = false;
+let idx = D.start, playing = !reduce && D.focus === null, hovering = false, dragging = false;
 let lon = D.lon0, phase = 0, lastTick = performance.now();
 slider.max = D.frames.length - 1; slider.value = idx;
 
@@ -68,7 +81,7 @@ const ESC = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'};
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ESC[c]); }
 function list(rows, cls, label) {
   return rows.map((r, i) =>
-    `<li class="fresh"><span><span class="${cls}">${label(i)}</span> ${esc(r[0])}</span>` +
+    `<li class="fresh"><span><span class="${cls}">${label(i)}</span> ${cls === 'good' ? '😊' : '😔'} ${esc(r[0])}</span>` +
     `<span>${r[1].toFixed(2)}</span></li>`).join('');
 }
 function show(i) {
@@ -78,8 +91,17 @@ function show(i) {
   yearEl.textContent = f.year;
   subEl.textContent = `${D.scope} · ${f.z.filter(v => v !== null).length} countries surveyed`;
   const worst = f.bottom.slice().reverse();  // least happy first
-  card.innerHTML = `<h4 class="good">▲ Happiest</h4><ol>${list(f.top, 'good', k => k + 1)}</ol>` +
-    (worst.length ? `<h4 class="bad">▼ Least happy</h4><ol>${list(worst, 'bad', () => '')}</ol>` : '');
+  card.innerHTML = `<h4 class="good">😊 Happiest</h4><ol>${list(f.top, 'good', k => k + 1)}</ol>` +
+    (worst.length ? `<h4 class="bad">😔 Least happy</h4><ol>${list(worst, 'bad', () => '')}</ol>` : '');
+  document.getElementById('legend').innerHTML =
+    '<span class="dot good"></span>😊 Top ' + f.top.length +
+    (worst.length ? '<span class="dot bad"></span>😔 Bottom ' + worst.length : '');
+  if (D.focus !== null) {
+    const row = f.customdata[D.focus], score = f.z[D.focus];
+    subEl.textContent = '◉ ' + row[0] + ' · ' +
+      (score === null ? 'No survey' : score.toFixed(2) + ' · #' + row[1]);
+    subEl.style.borderLeft = '4px solid #f43f99';
+  }
   slider.value = i;
 }
 function setPlaying(p) {
@@ -92,7 +114,7 @@ slider.oninput = () => { setPlaying(false); idx = +slider.value; show(idx); };
 
 Plotly.newPlot(el, D.fig.data, D.fig.layout,
   {displayModeBar:false, responsive:true, scrollZoom:false}).then(() => {
-  show(idx);
+  show(idx); setPlaying(playing);
   el.on('plotly_hover', () => { hovering = true; });
   el.on('plotly_unhover', () => { hovering = false; lastTick = performance.now(); });
   el.addEventListener('pointerdown', () => { dragging = true; });

@@ -32,7 +32,7 @@ class HappinessModel:
     """
     Fits XGBoost on the six WHR factors and compares it with two baselines.
 
-    Validation uses two schemes: *temporal* (train on earlier years, test on the last)
+    Validation uses two schemes: *temporal* (disjoint three-year windows)
     and *grouped* (5-fold by country, so no country appears in train and test).
     """
 
@@ -65,10 +65,11 @@ class HappinessModel:
 
     def splits(self) -> Iterator[tuple[str, Split]]:
         last = self.df["year"].max()
-        yield (
-            "temporal",
-            (np.flatnonzero(self.df.year < last), np.flatnonzero(self.df.year == last)),
-        )
+        # Each score covers the three survey years ending in its labelled year.
+        train = np.flatnonzero(self.df.year <= last - 3)
+        if not len(train):
+            raise ValueError("Temporal validation needs disjoint three-year survey windows")
+        yield "temporal", (train, np.flatnonzero(self.df.year == last))
         for tr, te in GroupKFold(n_splits=5).split(self.x, groups=self.df["iso3"]):
             yield "grouped", (tr, te)
 
@@ -113,3 +114,27 @@ class HappinessModel:
         assert self.model is not None, "call fit() first"
         self.model.save_model(path)
         return Path(path)
+
+
+class IndicatorModel(HappinessModel):
+    """Match annual WDI measurements preceding the three-year response window."""
+
+    def __init__(self, df: pd.DataFrame, indicators: pd.DataFrame):
+        annual = indicators.copy()
+        annual["year"] = annual.indicator_year + 3
+        annual["log_gdp"] = np.log(
+            annual["NY.GDP.PCAP.PP.KD"].where(annual["NY.GDP.PCAP.PP.KD"] > 0)
+        )
+        joined = df.merge(annual, on=["iso3", "year"], how="left", validate="1:1")
+        super().__init__(joined, ["log_gdp", "SP.DYN.LE00.IN"])
+        if self.df.empty or self.df.year.max() != df.year.max():
+            raise ValueError("Missing complete indicator rows for the final test year")
+
+    def candidates(self) -> dict[str, Callable[[], object]]:
+        from sklearn.dummy import DummyRegressor
+
+        return {
+            "training_mean": DummyRegressor,
+            "linear": LinearRegression,
+            "xgboost": super().candidates()["xgboost"],
+        }

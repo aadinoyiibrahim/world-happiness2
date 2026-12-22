@@ -56,6 +56,7 @@ def build_frames(
         g = g.sort_values(TARGET, ascending=False).reset_index(drop=True)
         g["scope_rank"] = np.arange(1, len(g) + 1)
         top, bottom = g.head(n), g.tail(min(n, max(len(g) - n, 0)))
+        top_ids, bottom_ids = set(top.iso3), set(bottom.iso3)
         by = g.set_index("iso3")
         z: list[float | None] = []
         cd: list[list[object]] = []
@@ -72,12 +73,12 @@ def build_frames(
             z.append(round(float(r[TARGET]), 3))
             ci = f"95% CI {r.ci_lower:.2f}-{r.ci_upper:.2f}" if pd.notna(r.ci_lower) else "no CI"
             cd.append([r.country, int(r.scope_rank), len(g), int(r["rank"]), ci])
-            if iso in set(top.iso3):
+            if iso in top_ids:
                 lc.append(T.GOOD)
-                lw.append(2.6)
-            elif iso in set(bottom.iso3):
+                lw.append(3.2)
+            elif iso in bottom_ids:
                 lc.append(T.CRITICAL)
-                lw.append(2.6)
+                lw.append(3.2)
             else:
                 lc.append(pal.surface)
                 lw.append(0.4)
@@ -135,9 +136,10 @@ def base_figure(
                 "y": 0.06,
                 "yanchor": "bottom",
                 "len": 0.42,
-                "thickness": 10,
+                "thickness": 14,
                 "outlinewidth": 0,
-                "tickfont": {"color": pal.muted},
+                "tickfont": {"color": pal.ink_2, "size": 13},
+                "tickformat": ".1f",
             },
         )
     )
@@ -194,6 +196,7 @@ def render_html(
     interval_ms: int = 1600,
     spin_deg_per_s: float = 8.0,
     theme: str = "dark",
+    focus: str | None = None,
 ) -> str:
     """
     Self-contained HTML for the live map (embed with ``st.components.v1.html``).
@@ -209,6 +212,14 @@ def render_html(
     locs, frames = build_frames(df, scope, n, pal)
     if not frames:
         raise ValueError(f"no data for scope {scope!r}")
+    selected = df.loc[df.country == focus, "iso3"]
+    focus_index = (
+        locs.index(selected.iloc[0]) if len(selected) and selected.iloc[0] in locs else None
+    )
+    if focus_index is not None:
+        for frame in frames:
+            frame.line_color[focus_index] = "#f43f99"
+            frame.line_width[focus_index] = 5
     years = [f.year for f in frames]
     start = years.index(year) if year in years else len(years) - 1
     zrange = color_range(df, scope)
@@ -217,6 +228,7 @@ def render_html(
         "fig": json.loads(fig.to_json()),
         "frames": [f.__dict__ for f in frames],
         "start": start,
+        "focus": focus_index,
         "mode": mode,
         "scope": "World" if scope == WORLD else scope,
         "interval": interval_ms,

@@ -6,8 +6,8 @@ from typing import Any
 from .config import FACTORS, RESIDUAL
 from .countries import CONTINENTS
 
-GOOD = "#0ca30c"  # happiest-N rings and bars
-CRITICAL = "#d03b3b"  # least-happy-N rings and bars
+GOOD = "#009e73"  # happiest-N rings and bars
+CRITICAL = "#e47719"  # least-happy-N rings and bars
 FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
 
 
@@ -48,7 +48,7 @@ DARK = Palette(
     surface="#1a1a19",
     ink="#f0efec",
     ink_2="#c3c2b7",
-    muted="#898781",
+    muted="#a9a8a2",
     grid="#2c2c2a",
     axis="#383835",
     land="#2c2c2a",
@@ -57,7 +57,7 @@ DARK = Palette(
     card="rgba(26,26,25,.84)",
     line="rgba(255,255,255,.10)",
     sequential=("#0d366b", "#184f95", "#256abf", "#3987e5", "#6da7ec", "#9ec5f4", "#cde2fb"),
-    categorical=("#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008300"),
+    categorical=("#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#9471c4"),
     positive="#3987e5",
     negative="#e66767",
 )
@@ -68,7 +68,7 @@ LIGHT = Palette(
     surface="#fcfcfb",
     ink="#0b0b0b",
     ink_2="#52514e",
-    muted="#898781",
+    muted="#65645e",
     grid="#e1e0d9",
     axis="#c3c2b7",
     land="#e1e0d9",
@@ -77,7 +77,7 @@ LIGHT = Palette(
     card="rgba(252,252,251,.90)",
     line="rgba(11,11,11,.10)",
     sequential=("#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"),
-    categorical=("#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"),
+    categorical=("#2a78d6", "#eb6834", "#1baf7a", "#997000", "#ac467c", "#9471c4"),
     positive="#2a78d6",
     negative="#e34948",
 )
@@ -93,7 +93,7 @@ def palette(mode: str | None) -> Palette:
 def layout(pal: Palette = DARK, **overrides: Any) -> dict[str, Any]:
     """
     Plotly layout defaults for every dashboard chart, in the given palette.
-    s"""
+    """
     axis = {
         "gridcolor": pal.grid,
         "linecolor": pal.axis,

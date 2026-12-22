@@ -69,6 +69,19 @@ class Explorer:
         d = self.scope(scope, year)
         return d.tail(n) if bottom else d.head(n)
 
+    def score_changes(self, scope: str, start: int, end: int) -> pd.DataFrame:
+        """Compare only countries surveyed at both endpoints, matching by ISO code."""
+        before = self.scope(scope, start).set_index("iso3")[TARGET]
+        after = self.scope(scope, end)
+        paired = after[["country", TARGET]].rename(columns={TARGET: "end"})
+        paired["start"] = after.iso3.map(before)
+        paired["change"] = paired.end - paired.start
+        return (
+            paired[["country", "start", "end", "change"]]
+            .dropna()
+            .sort_values("change", ascending=False)
+        )
+
     def continent_summary(self, year: int | None = None) -> pd.DataFrame:
         """
         One row per continent: size, mean/median/spread of the score,

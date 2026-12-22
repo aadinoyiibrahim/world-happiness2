@@ -20,9 +20,9 @@ def _card(frame: Frame, pal: T.Palette) -> str:
     """
     top = "<br>".join(f"{i}. {c}  {s:.2f}" for i, (c, s) in enumerate(frame.top, 1))
     worst = "<br>".join(f"{c}  {s:.2f}" for c, s in reversed(frame.bottom))
-    text = f"<b style='color:{T.GOOD}'>▲ HAPPIEST</b><br>{top}"
+    text = f"<b style='color:{T.GOOD}'>😊 HAPPIEST</b><br>{top}"
     if worst:
-        text += f"<br><br><b style='color:{T.CRITICAL}'>▼ LEAST HAPPY</b><br>{worst}"
+        text += f"<br><br><b style='color:{T.CRITICAL}'>😔 LEAST HAPPY</b><br>{worst}"
     return text
 
 

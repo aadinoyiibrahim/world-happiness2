@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -56,5 +57,5 @@ def dataset(raw_xlsx: Path) -> WHRDataset:
 @pytest.fixture
 def settings(tmp_path: Path, raw_xlsx: Path) -> Settings:
     (tmp_path / "data" / "raw").mkdir(parents=True)
-    raw_xlsx.rename(tmp_path / "data" / "raw" / "raw.xlsx")
+    shutil.copyfile(raw_xlsx, tmp_path / "data" / "raw" / "raw.xlsx")
     return Settings(root=tmp_path, raw_file="raw.xlsx")

@@ -8,7 +8,8 @@ import streamlit as st
 from world_happiness import charts
 from world_happiness import theme as T
 from world_happiness.analysis import WORLD, Explorer
-from world_happiness.apps import why
+from world_happiness.apps import studies, why
+from world_happiness.apps.figures import figure
 from world_happiness.charts import PART_LABELS
 from world_happiness.config import FACTORS, RESIDUAL, TARGET, Settings
 from world_happiness.countries import CONTINENTS
@@ -23,11 +24,23 @@ CSS = """
 <style>
   .block-container { padding-top: 2.2rem; max-width: 1400px; }
   h1 { letter-spacing: -0.03em; margin-bottom: 0 !important; }
-  .lede { color: __INK2__; margin: 0.2rem 0 1.2rem; }
+  .lede { color: __INK2__; margin: 0 0 .25rem; }
   div[data-testid="stMetric"] { background: __SURFACE__; border: 1px solid __LINE__;
-      border-radius: 12px; padding: 14px 16px; }
+      border-radius: 12px; padding: 9px 14px; }
   div[data-testid="stMetricLabel"] p { color: __MUTED__; text-transform: uppercase;
       letter-spacing: .05em; font-size: 12px; }
+  .st-key-summary [data-testid="stMetric"] { min-height:124px; }
+  @media (max-width:640px) {
+    h1 { font-size:1.55rem !important; }
+    .st-key-summary [data-testid="stHorizontalBlock"] {
+      display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px;
+    }
+    .st-key-summary [data-testid="stColumn"] { width:100% !important; min-width:0; }
+    .st-key-summary [data-testid="stMetric"] { min-height:100px; padding:8px; }
+    .st-key-summary [data-testid="stMetricValue"] > div {
+      font-size:1.15rem; white-space:normal; line-height:1.25;
+    }
+  }
   .note { color: __MUTED__; font-size: 13px; }
 </style>
 """
@@ -114,8 +127,19 @@ def load_panel() -> pd.DataFrame:
 
 
 @st.cache_data(show_spinner=False)
-def live_map(df: pd.DataFrame, scope: str, n: int, year: int, mode: str, theme: str) -> str:
-    return render_html(df, scope=scope, n=n, year=year, mode=mode, theme=theme)  # type: ignore[arg-type]
+def live_map(
+    df: pd.DataFrame, scope: str, n: int, year: int, mode: str, theme: str, focus: str | None = None
+) -> str:
+    return render_html(
+        df,
+        focus=focus,
+        height=510,
+        scope=scope,
+        n=n,
+        year=year,
+        mode="globe" if mode == "globe" else "timeline",
+        theme=theme,
+    )
 
 
 def _param(key: str, allowed: list[str] | tuple[str, ...], default: str) -> str:
@@ -123,63 +147,103 @@ def _param(key: str, allowed: list[str] | tuple[str, ...], default: str) -> str:
     return value if value in allowed else default
 
 
-def controls(years: list[int]) -> tuple[str, bool, int, int, str]:
-    """
-    The button row. Returns (scope, worst, n, year, map mode) and syncs the URL.
-    """
+PAGES = ("Global overview", "Countries", "Continents", "Trends", "Why the gaps?")
+
+
+def reset_filters() -> None:
+    for key in list(st.session_state):
+        if key != "section":
+            del st.session_state[key]
+    st.query_params.clear()
+
+
+def inline(label: str) -> st.delta_generator.DeltaGenerator:
+    row = st.container(
+        horizontal=True,
+        width={"Year": 276, "Map": 242}.get(label, "content"),
+        wrap=label == "Where",
+        vertical_alignment="center",
+    )
+    row.markdown(f"**{label}**", width="content")
+    return row
+
+
+def controls(years: list[int], page: str) -> tuple[str, bool, int, int, str]:
     scopes = [WORLD, *CONTINENTS]
-    q_year = st.query_params.get("year", "")
-    year_default = int(q_year) if q_year.isdigit() and int(q_year) in years else years[-1]
-
-    st.markdown("**Where**")
-    scope = (
-        st.segmented_control(
-            "Scope",
-            scopes,
-            default=_param("scope", scopes, WORLD),
-            format_func=lambda s: "🌍 World" if s == WORLD else s,
-            label_visibility="collapsed",
-            key="scope",
+    scope = _param("scope", scopes, WORLD)
+    show = _param("show", ["top", "worst"], "top")
+    n = int(_param("n", [str(i) for i in SIZES], "5"))
+    mode = _param("map", list(MAP_MODES), "timeline")
+    year = int(_param("year", [str(y) for y in years], str(years[-1])))
+    overview = page == PAGES[0]
+    if overview or page == "Trends":
+        scope = (
+            inline("Where").segmented_control(
+                "Where",
+                scopes,
+                default=scope,
+                format_func=lambda s: "🌍 World" if s == WORLD else s,
+                label_visibility="collapsed",
+                wrap=True,
+                required=True,
+                key="scope",
+            )
+            or WORLD
         )
-        or WORLD
-    )
-
-    c1, c2, c3, c4 = st.columns([1.1, 1, 2.6, 1.2], vertical_alignment="bottom")
-    show = (
-        c1.segmented_control(
-            "Show",
-            ["top", "worst"],
-            default=_param("show", ["top", "worst"], "top"),
-            format_func=lambda s: "▲ Top" if s == "top" else "▼ Worst",
-            key="show",
+    with st.container(horizontal=True, vertical_alignment="center", gap="medium"):
+        if overview or page == "Continents":
+            show = (
+                inline("Show").segmented_control(
+                    "Show",
+                    ["top", "worst"],
+                    default=show,
+                    format_func=lambda s: "😊 Top" if s == "top" else "😔 Least happy",
+                    label_visibility="collapsed",
+                    required=True,
+                    key="show",
+                )
+                or "top"
+            )
+        if overview or page in ("Continents", "Trends"):
+            n = (
+                inline("How many").segmented_control(
+                    "How many",
+                    SIZES,
+                    default=n,
+                    required=True,
+                    label_visibility="collapsed",
+                    key="n",
+                )
+                or 5
+            )
+        year = inline("Year").select_slider(
+            "Year", years, value=year, width=225, label_visibility="collapsed", key="year"
         )
-        or "top"
-    )
-    n = (
-        c2.segmented_control(
-            "How many",
-            SIZES,
-            default=int(_param("n", [str(s) for s in SIZES], "5")),
-            key="n",
-        )
-        or 5
-    )
-    year = c3.select_slider("Year", years, value=year_default, key="year")
-    mode = (
-        c4.segmented_control(
-            "Map",
-            list(MAP_MODES),
-            default=_param("map", list(MAP_MODES), "timeline"),
-            format_func=lambda m: MAP_MODES[m],
-            key="map",
-        )
-        or "timeline"
-    )
-
+        if overview:
+            mode = (
+                inline("Map").segmented_control(
+                    "Map",
+                    list(MAP_MODES),
+                    wrap=False,
+                    default=mode,
+                    format_func=lambda m: MAP_MODES[m],
+                    required=True,
+                    label_visibility="collapsed",
+                    key="map",
+                )
+                or "timeline"
+            )
+        st.button("Reset filters", on_click=reset_filters, key="reset")
     st.query_params.from_dict(
-        {"scope": scope, "show": show, "n": str(n), "year": str(year), "map": mode}
+        {"scope": scope, "show": show, "n": str(n), "year": str(year), "map": mode, "view": page}
     )
-    return scope, show == "worst", int(n), int(year), mode
+    return (
+        scope if overview or page == "Trends" else WORLD,
+        show == "worst",
+        int(n),
+        int(year),
+        mode,
+    )
 
 
 def kpis(ex: Explorer, scope: str, year: int) -> None:
@@ -193,7 +257,7 @@ def kpis(ex: Explorer, scope: str, year: int) -> None:
         f"{d[TARGET].mean():.2f}",
         None if scope == WORLD else f"{delta:+.2f} vs world",
     )
-    for col, label, i in ((cols[2], "▲ Happiest", 0), (cols[3], "▼ Least happy", -1)):
+    for col, label, i in ((cols[2], "😊 Happiest", 0), (cols[3], "😔 Least happy", -1)):
         col.metric(
             label,
             d.country.iat[i],
@@ -215,8 +279,11 @@ def ranking_table(ex: Explorer, ranked: pd.DataFrame, year: int) -> pd.DataFrame
         ]
     )
     if prev_years:
-        prev = ex.df[ex.df.year == prev_years[-1]].set_index("iso3")[TARGET]
-        out = out.assign(change=ranked.iso3.map(prev).rsub(ranked[TARGET]).to_numpy())
+        prev = ex.df[ex.df.year == prev_years[-1]].set_index("iso3")
+        out = out.assign(
+            change=ranked[TARGET] - ranked.iso3.map(prev[TARGET]),
+            rank_change=ranked.iso3.map(prev["rank"]) - ranked["rank"],
+        )
     return out
 
 
@@ -224,23 +291,52 @@ def tab_rankings(
     ex: Explorer, scope: str, worst: bool, n: int, year: int, mode: str, pal: T.Palette
 ) -> None:
 
-    st.iframe(live_map(ex.df, scope, n, year, mode, pal.mode), height=606)
+    available = ex.df if scope == WORLD else ex.df[ex.df.continent == scope]
+    focus = st.selectbox(
+        "Find a country",
+        sorted(available.country.unique()),
+        index=None,
+        placeholder="Search this map by country",
+        label_visibility="collapsed",
+        key="focus",
+    )
+    if focus and focus not in set(available.country):
+        focus = None
+    if focus:
+        selected = available[(available.country == focus) & (available.year == year)]
+        if selected.empty:
+            st.caption(f"{focus} has no survey for {year}.")
+        else:
+            st.caption(
+                f"{focus} · {year} · {selected[TARGET].iat[0]:.2f} / 10 · "
+                f"World rank {selected['rank'].iat[0]} · Pink outline where mapped"
+            )
+    st.iframe(live_map(ex.df, scope, n, year, mode, pal.mode, focus), height=516)
     st.markdown(
-        '<p class="note">Rings: ▲ green = top N, ▼ red = bottom N of the selected scope in the '
-        "year shown. Grey countries have no survey that year. Hover or drag to pause. "
-        "Colours use one fixed range per scope, so they compare across years.</p>",
+        f'<p class="note">Teal outlines mark the highest scores and orange the lowest. '
+        f"Grey means outside the selection or no survey. Hover or drag to pause. "
+        f"The map plays independently. Rankings below stay on {year}.</p>",
         unsafe_allow_html=True,
     )
     ranked = ex.top(n, year, bottom=worst, scope=scope)
     where = "the world" if scope == WORLD else scope
-    title = f"{'▼ Least happy' if worst else '▲ Happiest'} {len(ranked)} in {where}, {year}"
+    title = f"{'😔 Least happy' if worst else '😊 Happiest'} {len(ranked)} in {where}, {year}"
     left, right = st.columns([1.15, 1])
-    left.plotly_chart(
-        charts.ranking_bars(ranked, worst, title, pal), theme=None, config={"displayModeBar": False}
-    )
+    with left:
+        spread = ranked[TARGET].max() - ranked[TARGET].min()
+        figure(
+            charts.ranking_dots(ranked, worst, title, pal),
+            pal,
+            "rankings",
+            f"These scores span {spread:.2f} points. Whiskers show published 95% intervals "
+            "where available.",
+        )
     with right:
-        st.markdown("##### Details")
+        previous = max((y for y in ex.years if y < year), default=None)
+        if previous:
+            st.caption(f"Changes since {previous}. Positive rank changes mean moving up worldwide.")
         table = ranking_table(ex, ranked, year)
+        table["country"] = ("😔 " if worst else "😊 ") + table.country
         st.dataframe(
             table,
             hide_index=True,
@@ -253,8 +349,9 @@ def tab_rankings(
                 TARGET: st.column_config.NumberColumn("Score", format="%.2f"),
                 "ci": st.column_config.TextColumn("95% CI"),
                 "change": st.column_config.NumberColumn(
-                    "Δ year", format="%+.2f", help="Change since the previous WHR year"
+                    "Δ score", format="%+.2f", help="Change since the previous WHR year"
                 ),
+                "rank_change": st.column_config.NumberColumn("Δ rank", format="%+d"),
             },
         )
         total = len(ex.scope(scope, year))
@@ -277,22 +374,37 @@ def tab_compare(ex: Explorer, worst: bool, n: int, year: int, pal: T.Palette) ->
     summary = summary[summary.continent.isin(picked)]
     world = ex.scope(WORLD, year)
 
-    cfg = {"displayModeBar": False}
+    if summary.empty:
+        st.info("No surveys for these continents in the selected year.")
+        return
+    widest = summary.loc[summary.gap.idxmax()]
+    scores = world.loc[world.continent.isin(picked), TARGET]
     a, b = st.columns(2)
-    a.plotly_chart(charts.continent_range(summary, pal), theme=None, config=cfg)
-    b.plotly_chart(charts.continent_distribution(world, picked, pal), theme=None, config=cfg)
-    st.plotly_chart(
-        charts.continent_trends(ex.continent_trend(), picked, pal), theme=None, config=cfg
+    with a:
+        figure(
+            charts.continent_range(summary, pal).update_layout(
+                title_text=f"Within-continent ranges · {year}"
+            ),
+            pal,
+            "ranges",
+            f"{widest.continent} has the widest selected range at {widest.gap:.2f} points.",
+        )
+    with b:
+        figure(
+            charts.continent_distribution(world, picked, pal).update_layout(
+                title_text=f"Country score distributions · {year}"
+            ),
+            pal,
+            "distribution",
+            f"The median across {len(scores)} surveyed countries is {scores.median():.2f}.",
+        )
+    st.markdown(
+        f"#### {'😔 Least happy' if worst else '😊 Happiest'} {n} in each continent, {year}"
     )
-    st.caption(
-        "Means are over the countries surveyed each year, and that set changes: part of a "
-        "yearly move can be a change in who was surveyed. Oceania is only Australia and NZ."
-    )
-
-    st.markdown(f"#### {'▼ Worst' if worst else '▲ Top'} {n} in each continent, {year}")
     cols = st.columns(3)
     for i, c in enumerate(picked):
         r = ex.top(n, year, bottom=worst, scope=c)
+        r = r.assign(country=("😔 " if worst else "😊 ") + r.country)
         with cols[i % 3]:
             st.markdown(
                 f"<span style='color:{pal.continent_colors[c]}'>●</span> **{c}**",
@@ -314,6 +426,73 @@ def tab_compare(ex: Explorer, worst: bool, n: int, year: int, pal: T.Palette) ->
         st.dataframe(summary.round(2), hide_index=True, width="stretch")
 
 
+def tab_countries(ex: Explorer, year: int, pal: T.Palette) -> None:
+    world = ex.scope(WORLD, year)
+    choices = sorted(ex.df.country.unique())
+    selected = st.multiselect(
+        "Compare up to four countries across all continents",
+        choices,
+        default=list(ex.scope(WORLD, ex.latest_year).country.iloc[[0, -1]]),
+        max_selections=4,
+        key="countries",
+    )
+    if not selected:
+        st.info("Select a country to see its scores.")
+        return
+    mean = ex.df.groupby("year")[TARGET].mean().reset_index(name="mean")
+    current = world[world.country.isin(selected)]
+    label = f"World mean in {year} was {world[TARGET].mean():.2f}."
+    if len(current) >= 2:
+        label += (
+            f" {current.country.iat[0]} scored "
+            f"{current[TARGET].iat[0] - current[TARGET].iat[-1]:.2f} points above "
+            f"{current.country.iat[-1]} among the selected countries."
+        )
+    figure(
+        charts.country_trends(ex.df, selected, mean, pal, "World mean"),
+        pal,
+        "country-comparison",
+        label,
+    )
+    table = ranking_table(ex, current, year).drop(columns="scope_rank")
+    table["vs_world"] = current[TARGET] - world[TARGET].mean()
+    st.dataframe(
+        table.set_index("country")
+        .reindex(selected)
+        .rename(
+            columns={
+                **COLUMN_LABELS,
+                "change": "Score change",
+                "rank_change": "Rank gain",
+                "ci": "95% CI",
+                "vs_world": "vs world",
+            }
+        )
+        .round(2)
+    )
+    st.caption(f"{year} · Blank cells indicate unavailable data. Changes use the previous report.")
+
+
+def tab_trends(ex: Explorer, scope: str, year: int, n: int, pal: T.Palette) -> None:
+    picked = st.multiselect(
+        "Continents to plot", CONTINENTS, default=list(CONTINENTS), key="trends"
+    )
+    world = ex.df.groupby("year")[TARGET].mean()
+    figure(
+        charts.continent_trends(ex.continent_trend(), picked, pal),
+        pal,
+        "continent-trends",
+        f"In {year} the world mean was {world.loc[year]:.2f}. The dashed line weights "
+        "countries equally. Survey coverage varies by year.",
+    )
+    earlier = [y for y in ex.years if y < year]
+    if not earlier:
+        st.info("Select a later year to compare changes.")
+        return
+    start = st.selectbox("Compare from", earlier, index=0, key="trend_start")
+    studies.explore(ex, scope, start, year, n, pal)
+
+
 def tab_data(ex: Explorer, scope: str, year: int) -> None:
     """
     The panel, filtered by the same scope and year as the rest of the app.
@@ -322,17 +501,29 @@ def tab_data(ex: Explorer, scope: str, year: int) -> None:
     d = ex.df if all_years else ex.df[ex.df.year == year]
     if scope != WORLD:
         d = d[d.continent == scope]
+    section = st.session_state.get("section")
+    if section == "Countries" and st.session_state.get("countries"):
+        d = d[d.country.isin(st.session_state.countries)]
+    if section == "Continents" and st.session_state.get("compare"):
+        d = d[d.continent.isin(st.session_state.compare)]
+    if d.empty:
+        st.info("No surveys for this selection. Try including all years.")
+        return
     d = d.sort_values(["year", TARGET], ascending=[True, False])
     empty = [c for c in d.columns if d[c].isna().all()]
     d = d.drop(columns=empty)
     where = "the world" if scope == WORLD else scope
+    if section == "Countries" and st.session_state.get("countries"):
+        where = "selected countries"
+    if section == "Continents" and st.session_state.get("compare"):
+        where = "selected continents"
     when = f"{ex.years[0]}–{ex.years[-1]}" if all_years else str(year)
     st.caption(f"{len(d)} country-years · {where} · {when}")
     if empty:
         st.info(
             f"Hidden because they are empty for this selection: {len(empty)} columns. WHR "
             f"publishes the *explained by* factor breakdown only from {ex.factor_years[0]} "
-            "onwards, so earlier years carry the score and its CI only."
+            "onwards. Confidence intervals are also missing in some years."
         )
     st.dataframe(
         d,
@@ -370,7 +561,7 @@ def main() -> None:
     df = load_panel()
     ex = Explorer(df)
 
-    head, toggle = st.columns([5, 1], vertical_alignment="center")
+    head, toggle = st.columns([5, 1], vertical_alignment="center", gap=None)
     head.title("World Happiness Atlas")
     with toggle:
         theme_toggle(pal)
@@ -379,19 +570,37 @@ def main() -> None:
         f"{df.year.min()}–{df.year.max()} · World Happiness Report 2026</p>",
         unsafe_allow_html=True,
     )
-    scope, worst, n, year, mode = controls(ex.years)
-    kpis(ex, scope, year)
-
-    rankings, compare, explain, data = st.tabs(
-        ["🗺 Map & rankings", "⚖ Compare continents", "🔍 Why the gaps?", "📋 Data"]
+    page = (
+        st.pills(
+            "Explore",
+            PAGES,
+            required=True,
+            wrap=True,
+            default=_param("view", PAGES, PAGES[0]),
+            key="section",
+            label_visibility="collapsed",
+        )
+        or PAGES[0]
     )
-    with rankings:
+    scope, worst, n, year, mode = controls(ex.years, page)
+    if page == PAGES[0]:
+        with st.container(key="summary"):
+            kpis(ex, scope, year)
         tab_rankings(ex, scope, worst, n, year, mode, pal)
-    with compare:
+    elif page == "Countries":
+        tab_countries(ex, year, pal)
+    elif page == "Continents":
         tab_compare(ex, worst, n, year, pal)
-    with explain:
+    elif page == "Trends":
+        tab_trends(ex, scope, year, n, pal)
+    else:
         why.render(ex, year, pal)
-    with data:
+    with st.expander("Data, downloads and methodology"):
+        st.markdown(
+            "Scores are three-year averages. Country means weight each surveyed "
+            "country equally. Changes in coverage can shift an average. "
+            "Factor contributions describe the reported score and cannot establish causation."
+        )
         tab_data(ex, scope, year)
 
 

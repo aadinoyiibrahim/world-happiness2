@@ -25,11 +25,11 @@ def _ring(pal: T.Palette, size: int, color: str, **extra: object) -> dict[str, o
     return {"size": size, "color": color, "line": {"width": 2, "color": pal.surface}, **extra}
 
 
-def ranking_bars(
+def ranking_dots(
     ranked: pd.DataFrame, bottom: bool, title: str, pal: T.Palette = T.DARK
 ) -> go.Figure:
     """
-    Horizontal bars for a top/bottom-N table
+    Point estimates for a top/bottom-N table
     from :meth:`Explorer.top`, best at the top.
 
     Whiskers are WHR's 95% confidence interval: overlapping whiskers mean
@@ -38,14 +38,17 @@ def ranking_bars(
     d = ranked.iloc[::-1]  # the first category at the bottom
     color = T.CRITICAL if bottom else T.GOOD
     labels = [f"{r}. {c}" for r, c in zip(d.scope_rank, d.country, strict=True)]
-    has_ci = d.ci_lower.notna()
+    has_ci = d.ci_lower.notna() & d.ci_upper.notna()
+    intervals = [
+        f"95% CI {lo:.2f}–{hi:.2f}" if ok else "Interval unavailable"
+        for lo, hi, ok in zip(d.ci_lower, d.ci_upper, has_ci, strict=True)
+    ]
     fig = go.Figure(
-        go.Bar(
+        go.Scatter(
             x=d[TARGET],
             y=labels,
-            orientation="h",
-            marker={"color": color, "line": {"width": 0}},
-            width=0.62,
+            mode="markers+text",
+            marker=_ring(pal, 12, color),
             error_x={
                 "type": "data",
                 "symmetric": False,
@@ -56,13 +59,13 @@ def ranking_bars(
                 "width": 4,
             },
             text=[f"{v:.2f}" for v in d[TARGET]],
-            textposition="inside",
-            insidetextanchor="start",
-            textfont={"color": "#ffffff"},
-            customdata=d[["continent", "rank"]].to_numpy(),
+            textposition="top center",
+            textfont={"color": pal.ink},
+            customdata=d[["continent", "rank"]].assign(interval=intervals).to_numpy(),
             hovertemplate=(
                 "<b>%{y}</b><br>Score %{x:.2f}<br>%{customdata[0]} · world rank "
-                "#%{customdata[1]}<extra></extra>"
+                "#%{customdata[1]}"
+                "<br>%{customdata[2]}<extra></extra>"
             ),
         )
     )
@@ -71,9 +74,8 @@ def ranking_bars(
             pal,
             title={"text": title},
             height=max(260, 46 * len(d) + 90),
-            barcornerradius=4,
-            xaxis={"range": [0, 8.5], **SCORE_AXIS},
-            yaxis=NO_GRID,
+            xaxis={"range": [0, 10], **SCORE_AXIS},
+            yaxis={**NO_GRID, "range": [-0.6, len(d) - 0.2]},
             showlegend=False,
         )
     )
@@ -96,15 +98,17 @@ def continent_range(summary: pd.DataFrame, pal: T.Palette = T.DARK) -> go.Figure
             showlegend=False,
         )
     for col, name, score, color, pos in (
-        ("worst", "▼ Least happy", "worst_score", T.CRITICAL, "middle left"),
-        ("best", "▲ Happiest", "best_score", T.GOOD, "middle right"),
+        ("worst", "😔 Least happy", "worst_score", T.CRITICAL, "top right"),
+        ("best", "😊 Happiest", "best_score", T.GOOD, "bottom left"),
     ):
         fig.add_scatter(
             x=d[score],
             y=d.continent,
             mode="markers+text",
             name=name,
-            marker=_ring(pal, 13, color),
+            marker=_ring(
+                pal, 13, color, symbol="triangle-down" if col == "worst" else "triangle-up"
+            ),
             text=d[col],
             textposition=pos,
             textfont={"color": pal.ink_2, "size": 12},
@@ -115,7 +119,7 @@ def continent_range(summary: pd.DataFrame, pal: T.Palette = T.DARK) -> go.Figure
         x=d["mean"],
         y=d.continent,
         mode="markers",
-        name="◆ Continent mean",
+        name="Continent mean",
         marker=_ring(pal, 12, pal.ink, symbol="diamond"),
         customdata=d[["countries"]].to_numpy(),
         hovertemplate="Mean %{x:.2f} over %{customdata[0]} countries<extra></extra>",
@@ -124,10 +128,10 @@ def continent_range(summary: pd.DataFrame, pal: T.Palette = T.DARK) -> go.Figure
         **T.layout(
             pal,
             title={"text": "Spread inside each continent"},
-            height=420,
+            height=480,
             legend={"orientation": "h", "y": 1.02, "yanchor": "bottom", "x": 0},
-            xaxis={"range": [-0.6, 10.2], **SCORE_AXIS},
-            yaxis=NO_GRID,
+            xaxis={"range": [0, 10], **SCORE_AXIS},
+            yaxis={**NO_GRID, "range": [-0.65, len(d) - 0.35]},
             margin={"l": 10, "r": 20, "t": 90, "b": 40},
         )
     )
@@ -164,9 +168,9 @@ def continent_distribution(
         **T.layout(
             pal,
             title={"text": "Distribution of country scores"},
-            height=420,
+            height=480,
             showlegend=False,
-            yaxis={"range": [0, 8.5], **SCORE_AXIS},
+            yaxis={"range": [0, 10], **SCORE_AXIS},
         )
     )
 
@@ -187,10 +191,21 @@ def continent_trends(
             name=c,
             mode="lines+markers",
             line={"color": colors[c], "width": 2},
-            marker=_ring(pal, 8, colors[c]),
+            marker=_ring(pal, 8, colors[c], symbol=CONTINENTS.index(c)),
             customdata=g[["count"]].to_numpy(),
             hovertemplate=c + " %{x}: <b>%{y:.2f}</b> (n=%{customdata[0]})<extra></extra>",
         )
+    # Weight continent means by survey counts, including unselected continents.
+    totals = (trend["mean"] * trend["count"]).groupby(trend.year).sum()
+    world = totals / trend.groupby("year")["count"].sum()
+    fig.add_scatter(
+        x=world.index,
+        y=world,
+        name="World mean",
+        mode="lines",
+        line={"color": pal.ink, "dash": "dash", "width": 2},
+        hovertemplate="World mean %{y:.2f}<extra></extra>",
+    )
     return fig.update_layout(
         **T.layout(
             pal,
@@ -299,7 +314,7 @@ def gap_waterfall(gap: pd.DataFrame, high: str, low: str, pal: T.Palette = T.DAR
     return fig.update_layout(
         **T.layout(
             pal,
-            title={"text": f"Where the {total:.2f}-point gap comes from: {high} vs {low}"},
+            title={"text": f"{high} vs {low} · {total:.2f} points"},
             height=480,
             showlegend=False,
             xaxis={"range": [lo, hi], **SCORE_AXIS},
@@ -326,7 +341,7 @@ def gap_trend(trend: pd.DataFrame, high: str, low: str, pal: T.Palette = T.DARK)
                 "width": 2,
                 "dash": "dot" if part == RESIDUAL else "solid",
             },
-            marker=_ring(pal, 8, pal.factor_colors[part]),
+            marker=_ring(pal, 8, pal.factor_colors[part], symbol=PARTS.index(part)),
             hovertemplate=PART_LABELS[part] + " %{x}: <b>%{y:+.2f}</b><extra></extra>",
         )
     fig.add_hline(y=0, line_color=pal.axis)
@@ -399,26 +414,34 @@ def country_trends(
     against a reference mean.
     """
     fig = go.Figure()
-    colors = [T.GOOD, T.CRITICAL, *pal.categorical]
-    for country, color in zip(countries, colors, strict=False):
-        g = df[df.country == country].sort_values("year")
-        fig.add_scatter(
-            x=[*g.year, *g.year[::-1]],
-            y=[*g.ci_upper, *g.ci_lower[::-1]],
-            fill="toself",
-            fillcolor=color,
-            opacity=0.15,
-            line={"width": 0},
-            hoverinfo="skip",
-            showlegend=False,
-        )
+    colors = pal.categorical
+    for i, country in enumerate(countries):
+        color = colors[i]
+        # Break both the score and the confidence band at missing survey waves.
+        years = sorted(df.year.unique())
+        g = df[df.country == country].set_index("year").reindex(years).reset_index()
+        complete = g[["ci_lower", "ci_upper"]].notna().all(axis=1)
+        for _, band in g[complete].groupby((~complete).cumsum()):
+            fig.add_scatter(
+                x=[*band.year, *band.year[::-1]],
+                y=[*band.ci_upper, *band.ci_lower[::-1]],
+                mode="lines",
+                legendgroup=country,
+                fill="toself",
+                fillcolor=color,
+                opacity=0.25,
+                line={"width": 0},
+                hoverinfo="skip",
+                showlegend=False,
+            )
         fig.add_scatter(
             x=g.year,
             y=g[TARGET],
             name=country,
+            legendgroup=country,
             mode="lines+markers",
             line={"color": color, "width": 2},
-            marker=_ring(pal, 8, color),
+            marker=_ring(pal, 8, color, symbol=i),
             hovertemplate=country + " %{x}: <b>%{y:.2f}</b><extra></extra>",
         )
     fig.add_scatter(
@@ -435,7 +458,7 @@ def country_trends(
             title={"text": "Over time (band = 95% CI)"},
             height=400,
             hovermode="x unified",
-            yaxis={"range": [0, 8.5], **SCORE_AXIS},
+            yaxis={"range": [0, 10], **SCORE_AXIS},
             xaxis={"dtick": 2},
             legend={"orientation": "h", "y": -0.2, "x": 0},
         )
