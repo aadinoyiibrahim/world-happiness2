@@ -43,7 +43,12 @@ parts of the published WHR breakdown account for the differences.
 - **Countries** compares up to four countries against the world mean, with published
   uncertainty bands and a table for the selected year.
 - **Continents** compares distributions, ranges and ranked country lists.
-- **Trends** includes matched score changes, convergence, dispersion, a Lorenz curve,
+- **Trends** opens with an interactive comparison of countries surveyed at both endpoints.
+  **Net change** positions each dot by the change in score. Vertical spacing separates
+  nearby dots. **Paths over time** follows each country relative to its starting score.
+  Select a country to see its original scores beside the sample mean. Use the arrow keys
+  to step through countries or download the interactive HTML to explore offline.
+  Additional analyses include convergence, dispersion, a Lorenz curve,
   rank stability, volatility, a heatmap, regional trends and a coverage sensitivity check.
   Switch on the balanced sample to follow the same countries across waves.
 - **Why the gaps?** breaks down differences between continents and within a continent

@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en" data-theme="__THEME__">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How life evaluations changed · World Happiness Atlas</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--paper:#10181f;--ink:#f3f5ef;--muted:#a9bac5;--line:#31414e;--gain:#52dfc3;--loss:#ffa773;--wash:#17242d}
+:root[data-theme=light]{color-scheme:light;--paper:#fcfcf8;--ink:#122632;--muted:#506471;--line:#cbd7d9;--gain:#007e70;--loss:#b44813;--wash:#edf3f2}
+body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.4 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1320px;margin:auto;padding:22px clamp(14px,3vw,42px)}
+header,.tools,.summary,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.kicker{font-size:11px;letter-spacing:.14em;text-transform:uppercase;font-weight:700;color:var(--muted)}
+h1{font:500 clamp(26px,3.2vw,46px)/1.13 Georgia,serif;letter-spacing:-.035em;margin:12px 0}
+p{margin:0;color:var(--muted)}
+button,select{background:var(--wash);color:var(--ink);font:inherit;font-size:13px;border:1px solid var(--line);border-radius:8px;padding:7px 11px;cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+button:hover,select:hover{border-color:var(--ink)}
+:focus-visible{outline:2px solid var(--gain);outline-offset:3px}
+#swarm{display:block;width:100%;height:315px;touch-action:pan-y;cursor:crosshair}
+svg{overflow:visible;font:12px system-ui}
+.summary{background:var(--wash);border-radius:12px;padding:17px 22px;gap:32px}
+.detail{width:29%;min-width:210px}
+select{max-width:100%;font-weight:600;background:var(--paper)}
+.value{font-size:34px;font-weight:600;letter-spacing:-.04em;margin:4px 0}
+.value small{font-weight:400;font-size:13px;letter-spacing:0;color:var(--muted)}
+#series{width:100%;height:152px;min-width:0}
+footer{font-size:11px;color:var(--muted);margin-top:13px}
+#hint{font-size:12px}
+.options{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.options .tools{gap:4px}
+@media(max-width:620px){
+ main{padding:14px} .kicker{font-size:10px} h1{font-size:26px}
+ .summary{display:block;padding:12px}.detail{width:100%;min-width:0}
+ .options{gap:6px} .detail{padding-bottom:10px} .value{font-size:25px}#swarm{height:273px}#series{height:134px}
+ footer{display:block}footer span{display:block;margin-bottom:4px}
+ .tools{gap:4px}button{padding:6px 8px}#hint{font-size:11px}
+}
+</style>
+<main>
+<header><div class="kicker" id="scope"></div><div class="tools"><button id="theme" aria-label="Switch colour theme">◐</button><button id="reset">Reset</button></div></header>
+<h1 id="title"></h1>
+<div class="options"><div class="tools"><button id="dist" aria-pressed="true">Net change</button><button id="paths" aria-pressed="false">Paths over time</button></div><p id="hint">Each dot is one country. Hover to explore, click to lock, or use the arrow keys.</p></div>
+<svg id="swarm" tabindex="0" role="slider" aria-label="Country by score change" aria-valuemin="1"></svg>
+<section class="summary">
+<div class="detail">
+<select id="pick" aria-label="Choose a country"></select>
+<div class="value"><span id="change"></span> <small>points</small></div>
+<p id="scores"></p><p id="rank"></p>
+</div>
+<svg id="series" role="img"></svg>
+</section>
+<footer><span>World Happiness Report 2026 · Figure 2.1 · Three-year averages, 0–10</span><span id="note">Mean uses available scores among countries with both endpoints.</span></footer>
+</main>
+<script>
+const data=__PANEL__;
+const {rows,years}=data, first=years[0],last=years.at(-1),N=rows.length;
+const $=id=>document.getElementById(id);
+const swarm=$('swarm'),series=$('series'),pick=$('pick');
+const gains=rows.filter(r=>r.change>0).length,losses=rows.filter(r=>r.change<0).length;
+const hue=v=>v>0?'var(--gain)':v<0?'var(--loss)':'var(--muted)';
+const signed=v=>v===0?'0.00':(v>0?'+':'−')+Math.abs(v).toFixed(Math.abs(v)<.005?3:2);
+const points=v=>v===null?'—':v.toFixed(2);
+const initial=Math.abs(rows[0].change)>Math.abs(rows.at(-1).change)?0:N-1;
+let selected=initial,locked=false,dots=[],radius=0,paths=false;
+$('scope').textContent=data.scope+'   /   '+first+' – '+last+'   /   '+N+' matched';
+$('title').textContent='Life evaluations rose in '+gains+' of '+N+' countries';
+$('hint').textContent='One dot per country · Change in points · Click to lock or use arrow keys.';
+swarm.setAttribute('aria-valuemax',N);
+rows.map((r,i)=>[r.name,i]).sort((a,b)=>a[0].localeCompare(b[0])).forEach(([name,i])=>pick.add(new Option(name,i)));
+function node(svg,tag,attrs,text){
+ const e=document.createElementNS('http://www.w3.org/2000/svg',tag);
+ for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);
+ if(text!==undefined)e.textContent=text;
+ svg.append(e);return e;
+}
+function label(svg,x,y,text,anchor='middle',fill='var(--muted)',size=12,weight=450){
+ return node(svg,'text',{x,y,fill,'text-anchor':anchor,'font-size':size,'font-weight':weight},text);
+}
+function line(svg,x1,y1,x2,y2,stroke='var(--line)',dash=''){
+ node(svg,'line',{x1,y1,x2,y2,stroke,'stroke-dasharray':dash});
+}
+function draw(){
+ const w=swarm.clientWidth,h=swarm.clientHeight;
+ if(!w)return;
+ swarm.replaceChildren();
+ if(paths){drawPaths(w,h);select(selected);return}
+ const edge=w<500?15:30,mid=h/2,limit=Math.max(1,Math.ceil(Math.max(...rows.map(r=>Math.abs(r.change)))));
+ const x=v=>edge+(v/limit+1)*(w/2-edge);
+ for(let t=-limit;t<=limit;t++){
+   if(w<480 && limit>3 && t%2)continue;
+   line(swarm,x(t),48,x(t),h-44,t?'var(--line)':'var(--muted)',t?'3 5':'');
+   label(swarm,x(t),h-22,t===0?'0':(t>0?'+':'')+t);
+ }
+ label(swarm,0,29,'↘  '+losses+' lower','start',hue(-1),14,650);
+ label(swarm,w,29,gains+' higher  ↗','end',hue(1),14,650);
+ label(swarm,w/2,29,N-gains-losses?N-gains-losses+' tied':'No change','middle','var(--muted)',11);
+ // Keep each horizontal coordinate exact. Pack vertically at the nearest collision-free height.
+ for(radius=9;radius>0;radius-=.25){
+   dots=[];
+   const gap=2.24*radius;
+   for(const [i,r] of rows.entries()){
+     const px=x(r.change),near=dots.filter(p=>px-p.x<gap);
+     const offsets=[0];
+     for(const p of near){
+       const dy=Math.sqrt(Math.max(0,gap*gap-(px-p.x)**2));
+       offsets.push(p.y-mid+dy,p.y-mid-dy);
+     }
+     offsets.sort((a,b)=>Math.abs(a)-Math.abs(b));
+     const offset=offsets.find(d=>near.every(p=>Math.hypot(px-p.x,mid+d-p.y)>=gap-.001));
+     dots.push({x:px,y:mid+offset,i});
+   }
+   if(dots.every(p=>Math.abs(p.y-mid)+radius<mid-52))break;
+ }
+ for(const p of dots){
+   const r=rows[p.i];
+   p.el=node(swarm,'circle',{cx:p.x,cy:p.y,r:radius,fill:hue(r.change),opacity:.86});
+ }
+ if(w>650 && N>1 && rows[0].change<0 && rows.at(-1).change>0){
+   for(const i of [0,N-1]){
+     const p=dots[i],r=rows[i],side=i===0?'start':'end',ty=i===0?70:h-59;
+     const tx=i===0?Math.max(0,p.x-45):Math.min(w,p.x+45);
+     if(Math.abs(p.x-w/2)<w*.19)continue;
+     line(swarm,p.x,p.y+(i===0?-1:1)*(radius+4),p.x,ty+(i===0?10:-16),hue(r.change),'2 3');
+     label(swarm,tx,ty,r.name+'  '+signed(r.change),side,hue(r.change),13,650);
+   }
+ }
+ select(selected);
+}
+function drawPaths(w,h){
+ const delta=rows.map(r=>r.scores.map(v=>v===null?null:v-r.scores[0]));
+ const bound=Math.max(1,Math.ceil(Math.max(...delta.flat().map(Math.abs))));
+ const x=yr=>30+(yr-first)/(last-first)*(w-53);
+ const y=v=>h/2-v*(h/2-51)/bound;
+ label(swarm,0,22,'Change since '+first+' · points','start','var(--muted)',12,600);
+ label(swarm,w,22,rows[selected].name,'end',hue(rows[selected].change),12,650).id='pathLabel';
+ for(let t=-bound;t<=bound;t++){
+   if(bound>4 && t%2)continue;
+   line(swarm,30,y(t),w-23,y(t),t?'var(--line)':'var(--muted)',t?'3 5':'');
+   label(swarm,21,y(t)+4,t>0?'+'+t:t,'end');
+ }
+ for(const yr of years){
+   if(yr===first||yr===last||((yr-first)%2===0 && x(last)-x(yr)>52 && w>500))
+     label(swarm,x(yr),h-15,yr);
+ }
+ dots=delta.map((values,i)=>{
+   const coords=values.map((v,j)=>v===null?null:[x(years[j]),y(v)]);
+   const d=coords.map((pt,j)=>!pt?'':((!j||!coords[j-1])?'M':'L')+pt.join(' ')).join(' ');
+   const el=node(swarm,'path',{d,fill:'none','stroke-linejoin':'round','stroke-linecap':'round'});
+   return {el,i,coords};
+ });
+ node(swarm,'g',{id:'markers'});
+}
+function select(i){
+ selected=i;
+ const r=rows[i],c=hue(r.change);
+ pick.value=i;
+ swarm.setAttribute('aria-valuenow',i+1);
+ swarm.setAttribute('aria-valuetext',r.name+' '+signed(r.change)+' points');
+ if(paths){
+   const text=$('pathLabel');
+   text.textContent=r.name;
+   text.setAttribute('fill',c);
+   if(swarm.clientWidth<530)text.textContent=signed(r.change);
+   for(const p of dots){
+     p.el.setAttribute('stroke',p.i===i?c:hue(rows[p.i].change));
+     p.el.setAttribute('stroke-width',p.i===i?3:1.2);
+     p.el.setAttribute('opacity',p.i===i?1:Math.max(.12,.55/Math.sqrt(N)));
+   }
+   const marks=$('markers');marks.replaceChildren();
+   for(const pt of dots[i].coords)if(pt)node(marks,'circle',{cx:pt[0],cy:pt[1],r:3.6,fill:c,stroke:'var(--paper)'});
+   swarm.append(dots[i].el,marks);
+ }else{
+ for(const p of dots){
+   p.el.setAttribute('stroke',p.i===i?'var(--ink)':'none');
+   p.el.setAttribute('stroke-width',2.5);
+   p.el.setAttribute('opacity',p.i===i?1:.80);
+ }
+ if(dots[i])swarm.append(dots[i].el);
+ }
+ $('change').textContent=signed(r.change);$('change').style.color=c;
+ $('scores').textContent=first+'  '+points(r.scores[0])+'   →   '+last+'  '+points(r.scores.at(-1));
+ $('rank').textContent=r.continent+' · '+(locked?'Locked':'Exploring');
+ const w=series.clientWidth,h=series.clientHeight;
+ series.replaceChildren();
+ series.setAttribute('aria-label',r.name+' life evaluations '+years.map((y,j)=>y+' '+points(r.scores[j])).join(', '));
+ const x=y=>22+(w-44)*(y-first)/(last-first),y=v=>h-22-v*(h-52)/10;
+ label(series,0,12,'Life evaluation','start','var(--ink)',12,600);
+ label(series,w,12,'Dashed · sample mean','end','var(--muted)',11);
+ for(const v of [0,5,10]){
+   line(series,22,y(v),w-22,y(v));label(series,14,y(v)+4,v,'end','var(--muted)',10);
+ }
+ for(const yr of years){
+   if(yr===first||yr===last||((yr-first)%3===0 && x(last)-x(yr)>45 && w>470))
+     label(series,x(yr),h-4,yr);
+ }
+ function path(values,color,dash,width){
+   const d=values.map((v,j)=>v===null?'':((j===0||values[j-1]===null)?'M':'L')+x(years[j])+' '+y(v)).join(' ');
+   node(series,'path',{d,fill:'none',stroke:color,'stroke-width':width,'stroke-dasharray':dash,'stroke-linejoin':'round'});
+ }
+ path(means,'var(--muted)','5 4',1.6);path(r.scores,c,'',2.5);
+ r.scores.forEach((v,j)=>{
+   if(v===null)return;
+   const dot=node(series,'circle',{cx:x(years[j]),cy:y(v),r:3.6,fill:c,stroke:'var(--wash)'});
+   node(dot,'title',{},years[j]+' · '+points(v)+' / 10');
+ });
+}
+const means=years.map((_,j)=>{
+ const a=rows.map(r=>r.scores[j]).filter(v=>v!==null);
+ return a.length?a.reduce((s,v)=>s+v,0)/a.length:null;
+});
+function hit(e){
+ const box=swarm.getBoundingClientRect();
+ if(paths){
+   let best=12,index=-1;
+   const px=e.clientX-box.left,py=e.clientY-box.top;
+   for(const p of dots)p.coords.forEach((b,j)=>{
+      if(!b)return;
+      const a=p.coords[j-1]||b,dx=b[0]-a[0],dy=b[1]-a[1];
+      const t=Math.max(0,Math.min(1,((px-a[0])*dx+(py-a[1])*dy)/(dx*dx+dy*dy||1)));
+      const d=Math.hypot(px-a[0]-t*dx,py-a[1]-t*dy);
+      if(d<best){best=d;index=p.i}
+   });
+   return index;
+ }
+ const distance=p=>Math.hypot(e.clientX-box.left-p.x,e.clientY-box.top-p.y);
+ const p=dots.reduce((a,b)=>distance(a)<distance(b)?a:b);
+ return distance(p)<Math.max(14,radius+4)?p.i:-1;
+}
+swarm.onpointermove=e=>{if(!locked && e.pointerType==='mouse'){const i=hit(e);if(i>=0&&i!==selected)select(i)}};
+swarm.onclick=e=>{const i=hit(e);if(i>=0){locked=i!==selected||!locked;select(i)}};
+swarm.onkeydown=e=>{
+ if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','Escape'].includes(e.key))return;
+ e.preventDefault();locked=e.key!=='Escape';
+ const step=['ArrowLeft','ArrowDown'].includes(e.key)?-1:1;
+ select(e.key==='Home'?0:e.key==='End'?N-1:!locked?initial:Math.min(N-1,Math.max(0,selected+step)));
+};
+pick.onchange=()=>{locked=true;select(+pick.value)};
+$('reset').onclick=()=>{locked=false;select(initial)};
+$('theme').onclick=()=>{const t=document.documentElement.dataset;t.theme=t.theme==='dark'?'light':'dark'};
+function switchView(usePaths){
+ paths=usePaths;
+ $('paths').setAttribute('aria-pressed',String(paths));
+ $('dist').setAttribute('aria-pressed',String(!paths));
+ $('hint').textContent=paths?'Each country starts at zero. Colour shows its final change.':'One dot per country · Change in points · Click to lock or use arrow keys.';
+ draw();
+}
+$('dist').onclick=()=>switchView(false);
+$('paths').onclick=()=>switchView(true);
+new ResizeObserver(draw).observe(swarm);
+</script>
+</html>

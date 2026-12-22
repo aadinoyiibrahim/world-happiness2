@@ -15,6 +15,7 @@ from world_happiness.config import FACTORS, RESIDUAL, TARGET, Settings
 from world_happiness.countries import CONTINENTS
 from world_happiness.data import WHRDataset
 from world_happiness.livemap import render_html
+from world_happiness.movement import movement_data, movement_html
 
 REPO_RAW = Path(__file__).resolve().parents[3] / "data" / "raw"
 SIZES = (3, 5, 10)
@@ -474,6 +475,23 @@ def tab_countries(ex: Explorer, year: int, pal: T.Palette) -> None:
 
 
 def tab_trends(ex: Explorer, scope: str, year: int, n: int, pal: T.Palette) -> None:
+    earlier = [y for y in ex.years if y < year]
+    if earlier:
+        start = st.selectbox("Compare from", earlier, index=0, key="trend_start", width=180)
+        panel = movement_data(ex.df, scope, start, year)
+        if panel["rows"]:
+            html = movement_html(panel, pal.mode)
+            st.iframe(html, height="content", tab_index=0)
+            st.download_button(
+                "Download interactive chart",
+                html,
+                f"life-evaluations-{scope}-{start}-{year}.html",
+                "text/html",
+                on_click="ignore",
+            )
+    else:
+        st.info("Select a later year to compare changes.")
+    st.markdown("#### Continent averages")
     picked = st.multiselect(
         "Continents to plot", CONTINENTS, default=list(CONTINENTS), key="trends"
     )
@@ -485,12 +503,8 @@ def tab_trends(ex: Explorer, scope: str, year: int, n: int, pal: T.Palette) -> N
         f"In {year} the world mean was {world.loc[year]:.2f}. The dashed line weights "
         "countries equally. Survey coverage varies by year.",
     )
-    earlier = [y for y in ex.years if y < year]
-    if not earlier:
-        st.info("Select a later year to compare changes.")
-        return
-    start = st.selectbox("Compare from", earlier, index=0, key="trend_start")
-    studies.explore(ex, scope, start, year, n, pal)
+    if earlier:
+        studies.explore(ex, scope, start, year, n, pal)
 
 
 def tab_data(ex: Explorer, scope: str, year: int) -> None:
